@@ -1,5 +1,8 @@
 # Dependencies
 **/node_modules/
+**/.venv/
+**/__pycache__/
+*.pyc
 
 # Build output and tooling caches
 **/dist/
@@ -11,10 +14,16 @@
 
 # Local environment and credentials
 .env*
+!.env.example
+!**/.env.example
 *.pem
 *.key
 *.p12
 *.pfx
+
+# Uploaded user images
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # Logs and temporary files
 *.log
@@ -32,3 +41,52 @@ Desktop.ini
 # IDE metadata
 .idea/
 .vscode/
+
+# ===== MycoShield: sensitive files =====
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# ===== Dependencies and virtual environments =====
+node_modules/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+
+# ===== Build output =====
+dist/
+build/
+coverage/
+.next/
+.vite/
+
+# ===== Local IDE and OS files =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# ===== Local datasets and annotations =====
+dataset/*
+!dataset/*.py
+!dataset/README.md
+
+# ===== Model weights and checkpoints =====
+*.onnx
+*.pt
+*.pth
+*.h5
+*.keras
+*.tflite
+*.ckpt
+
+# ===== Temporary and backup files =====
+*.tmp
+*.bak
+*.temp

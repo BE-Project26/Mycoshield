@@ -1,43 +1,66 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { api } from '../lib/api';
 import type { User } from '../types';
 
-/**
- * Mock auth: nothing is verified and no password is stored. Replace signIn/register
- * with real API calls. Only the display profile is kept in localStorage.
- */
-interface AuthCtx {
+interface AuthContextValue {
   user: User | null;
-  signIn: (email: string, password: string) => Promise<void>;
-  register: (u: User & { password: string }) => Promise<void>;
-  signOut: () => void;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<User>;
+  register: (payload: { name: string; farm?: string; email: string; password: string }) => Promise<User>;
+  logout: () => Promise<void>;
+  setUser: (user: User | null) => void;
 }
-const KEY = 'mycoshield.session';
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const Ctx = createContext<AuthCtx | null>(null);
+
+const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => {
-    try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; }
-  });
-  const persist = (u: User | null) => {
-    setUser(u);
-    try { u ? localStorage.setItem(KEY, JSON.stringify(u)) : localStorage.removeItem(KEY); } catch { /* storage unavailable */ }
-  };
-  const signIn: AuthCtx['signIn'] = async (email, password) => {
-    await wait(700);
-    if (password.length < 8) throw new Error('Password must be at least 8 characters.');
-    persist({ name: email.split('@')[0], email });
-  };
-  const register: AuthCtx['register'] = async ({ name, email, farm, password }) => {
-    await wait(900);
-    if (password.length < 8) throw new Error('Password must be at least 8 characters.');
-    persist({ name, email, farm });
-  };
-  return <Ctx.Provider value={{ user, signIn, register, signOut: () => persist(null) }}>{children}</Ctx.Provider>;
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api<{ user: User }>('/auth/me')
+      .then((res) => setUser(res.user))
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const res = await api<{ user: User }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    });
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const register = useCallback(
+    async (payload: { name: string; farm?: string; email: string; password: string }) => {
+      const res = await api<{ user: User }>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      setUser(res.user);
+      return res.user;
+    },
+    []
+  );
+
+  const logout = useCallback(async () => {
+    setUser(null);
+    await api('/auth/logout', { method: 'POST' }).catch(() => {});
+  }, []);
+
+  return (
+    <AuthContext.Provider value={{ user, loading, login, register, logout, setUser }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {
-  const c = useContext(Ctx);
-  if (!c) throw new Error('useAuth must be used inside AuthProvider');
-  return c;
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used within AuthProvider');
+  }
+  return ctx;
 }

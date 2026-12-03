@@ -1,106 +1,235 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { BarChart3, Bell, Camera, GraduationCap, Video } from 'lucide-react';
-import { useScreenings } from '../context/ScreeningContext';
-import { weeklyTrend } from '../data/mock';
-import { ConfidenceRing, StatusBadge, Thumb } from '../components/ui';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  ScanSearch,
+  ShieldAlert,
+  Sparkles
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
-import { timeAgo } from '../lib';
-
-const cameras = [
-  { name: 'Cam 1', room: 'Fruiting room A', live: true },
-  { name: 'Cam 2', room: 'Incubation', live: true },
-  { name: 'Cam 3', room: 'Spawn run', live: false }
-];
+import { api } from '../lib/api';
+import { timeAgo } from '../lib/format';
+import type { DashboardStats } from '../types';
 
 export default function Dashboard() {
-  const { screenings } = useScreenings();
   const { user } = useAuth();
-  const s = useMemo(() => {
-    const total = screenings.length;
-    const healthy = screenings.filter((x) => x.status === 'healthy').length;
-    return { total, healthy, alerts: screenings.filter((x) => x.status === 'critical').length, pct: (healthy / total) * 100 };
-  }, [screenings]);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    api<DashboardStats>('/dashboard/stats')
+      .then((data) => {
+        if (!cancelled) setStats(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load dashboard.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="grid min-h-[50vh] place-items-center text-bark-500">
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <Loader2 size={18} className="animate-spin text-forest-600" />
+          Loading dashboard...
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !stats) {
+    return (
+      <div className="card p-6 text-center">
+        <p className="font-medium text-alert">{error || 'Unable to load dashboard statistics.'}</p>
+      </div>
+    );
+  }
+
+  const aiReady = stats.aiStatus.configured && stats.aiStatus.reachable && stats.aiStatus.modelLoaded;
+  const nonZeroCategories = stats.categoryBreakdown.filter((c) => c.count > 0);
 
   return (
     <div className="space-y-8">
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-medium sm:text-5xl">Home</h1>
-          <p className="mt-1 text-bark-600">Hello, {user?.name}. Here is how your batches are doing.</p>
+          <h1 className="text-4xl font-medium sm:text-5xl">Dashboard</h1>
+          <p className="mt-1 text-bark-600">
+            Welcome back, {user?.name}. Overview of your oyster mushroom image screenings.
+          </p>
         </div>
-        <button aria-label="Notifications" className="relative grid h-11 w-11 place-items-center rounded-full bg-white ring-1 ring-bark-100">
-          <Bell size={20} />{s.alerts > 0 && <i className="absolute right-2.5 top-2.5 h-2.5 w-2.5 rounded-full bg-alert" />}
-        </button>
+        <Link to="/screen" className="btn-primary">
+          <ScanSearch size={17} />
+          Screen New Image
+        </Link>
       </div>
 
-      <section>
-        <h2 className="mb-3 text-2xl">System overview</h2>
-        <div className="grid grid-cols-3 gap-3">
-          {[{ to: '/capture', icon: Camera, label: 'Capture image' }, { to: '/results', icon: BarChart3, label: 'Recent results' }, { to: '/training', icon: GraduationCap, label: 'Model training' }].map(({ to, icon: Icon, label }) => (
-            <Link key={to} to={to} className="card flex flex-col items-center gap-2 p-4 text-center text-sm font-medium transition hover:-translate-y-0.5">
-              <span className="grid h-12 w-12 place-items-center rounded-full bg-forest-50 text-forest-600"><Icon size={22} /></span>{label}
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section>
-        <h2 className="mb-3 text-2xl">Recent health status</h2>
-        <div className="card flex items-center justify-around gap-4 p-5">
-          <ConfidenceRing value={s.pct} status="healthy" size={120} label="healthy" />
-          <div className="space-y-4">
-            <div><div className="font-display text-4xl">{s.healthy}</div><div className="text-sm text-bark-500">healthy of {s.total} screenings</div></div>
-            <div><div className="font-display text-4xl text-alert">{s.alerts}</div><div className="text-sm text-bark-500">contamination alerts</div></div>
+      {!aiReady && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <AlertTriangle size={19} className="mt-0.5 shrink-0 text-amber-700" />
+          <div>
+            <div className="font-semibold">AI model service not connected yet</div>
+            <p className="mt-0.5 text-amber-800">
+              {stats.aiStatus.reason ||
+                'Set INFERENCE_URL in backend/.env and load trained model weights in ai-service/model/ to run live image screenings.'}
+            </p>
           </div>
         </div>
-      </section>
+      )}
 
-      <section>
-        <h2 className="mb-3 text-2xl">Active cameras</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {cameras.map((c) => (
-            <div key={c.name} className="relative aspect-video overflow-hidden rounded-2xl bg-gradient-to-br from-stone-600 to-stone-900 p-3 text-white">
-              <span className={`inline-flex items-center gap-1.5 rounded-full bg-black/40 px-2.5 py-1 text-xs font-medium`}><i className={`h-2 w-2 rounded-full ${c.live ? 'bg-emerald-400' : 'bg-stone-400'}`} />{c.live ? 'Live' : 'Offline'}</span>
-              <Video className="absolute right-3 top-3 opacity-40" size={18} />
-              <div className="absolute bottom-3 left-3"><div className="font-semibold">{c.name}</div><div className="text-xs text-stone-300">{c.room}</div></div>
-            </div>
-          ))}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="card p-5">
+          <div className="flex items-center justify-between text-sm text-bark-500">
+            <span>Total screenings</span>
+            <Sparkles size={17} className="text-forest-600" />
+          </div>
+          <div className="mt-3 font-display text-4xl font-medium">{stats.totalScreenings}</div>
+          <div className="mt-1 text-xs text-bark-500">{stats.healthyRate}% healthy rate</div>
         </div>
-        <p className="mt-2 text-xs text-bark-500">Camera feeds are placeholders in this demo.</p>
-      </section>
+
+        <div className="card p-5">
+          <div className="flex items-center justify-between text-sm text-bark-500">
+            <span>Healthy white</span>
+            <CheckCircle2 size={17} className="text-forest-600" />
+          </div>
+          <div className="mt-3 font-display text-4xl font-medium text-forest-700">{stats.healthyCount}</div>
+          <div className="mt-1 text-xs text-bark-500">Clean colonization or fruiting</div>
+        </div>
+
+        <div className="card p-5">
+          <div className="flex items-center justify-between text-sm text-bark-500">
+            <span>Contamination alerts</span>
+            <ShieldAlert size={17} className="text-alert" />
+          </div>
+          <div className="mt-3 font-display text-4xl font-medium text-alert">{stats.contaminationCount}</div>
+          <div className="mt-1 text-xs text-bark-500">Green, pink, or pest indicators</div>
+        </div>
+
+        <div className="card p-5">
+          <div className="flex items-center justify-between text-sm text-bark-500">
+            <span>Attention / Uncertain</span>
+            <AlertTriangle size={17} className="text-amberlt" />
+          </div>
+          <div className="mt-3 font-display text-4xl font-medium text-amber-700">{stats.attentionCount}</div>
+          <div className="mt-1 text-xs text-bark-500">Requires follow-up inspection</div>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="card p-6">
+          <h2 className="text-2xl font-medium">14-day screening activity</h2>
+          <p className="mt-1 text-sm text-bark-500">Daily screening outcomes across your account.</p>
+          <div className="mt-4 h-64">
+            {stats.totalScreenings === 0 ? (
+              <div className="grid h-full place-items-center rounded-xl border border-dashed border-bark-200 text-center text-sm text-bark-500">
+                No screening data yet. Upload a mushroom photo to populate trends.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={stats.dailyTrend} margin={{ left: -20, right: 8, top: 8 }}>
+                  <CartesianGrid vertical={false} stroke="#ece8df" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: '#867660', fontSize: 12 }} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#867660', fontSize: 12 }} />
+                  <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #ece8df' }} />
+                  <Area type="monotone" dataKey="healthy" name="Healthy" stroke="#3d7352" fill="#dfeae1" strokeWidth={2} />
+                  <Area type="monotone" dataKey="attention" name="Attention" stroke="#c8923b" fill="none" strokeWidth={2} />
+                  <Area type="monotone" dataKey="contaminated" name="Contaminated" stroke="#b4483a" fill="none" strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </section>
+
+        <section className="card p-6">
+          <h2 className="text-2xl font-medium">Category breakdown</h2>
+          <p className="mt-1 text-sm text-bark-500">Distribution across the 8 visual screening classes.</p>
+          <div className="mt-4 h-64">
+            {nonZeroCategories.length === 0 ? (
+              <div className="grid h-full place-items-center rounded-xl border border-dashed border-bark-200 text-center text-sm text-bark-500">
+                Category counts will appear once screenings are recorded.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={nonZeroCategories} layout="vertical" margin={{ left: 10, right: 16 }}>
+                  <CartesianGrid horizontal={false} stroke="#ece8df" />
+                  <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: '#867660', fontSize: 12 }} />
+                  <YAxis type="category" dataKey="category" width={145} tickLine={false} axisLine={false} tick={{ fill: '#14291e', fontSize: 11 }} />
+                  <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #ece8df' }} />
+                  <Bar dataKey="count" name="Screenings" fill="#2c5a40" radius={[0, 6, 6, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </section>
+      </div>
 
       <section className="card p-6">
-        <h2 className="text-2xl">Screenings this week</h2>
-        <div className="mt-4 h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={weeklyTrend} margin={{ left: -20, right: 8, top: 8 }}>
-              <defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3d7352" stopOpacity={0.35} /><stop offset="100%" stopColor="#3d7352" stopOpacity={0} /></linearGradient></defs>
-              <CartesianGrid vertical={false} stroke="#ece8df" />
-              <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: '#867660', fontSize: 12 }} />
-              <YAxis tickLine={false} axisLine={false} tick={{ fill: '#867660', fontSize: 12 }} />
-              <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #ece8df' }} />
-              <Area type="monotone" dataKey="healthy" name="Healthy" stroke="#3d7352" strokeWidth={2.5} fill="url(#g1)" />
-              <Area type="monotone" dataKey="issues" name="Issues" stroke="#c8923b" strokeWidth={2.5} fill="none" />
-            </AreaChart>
-          </ResponsiveContainer>
+        <div className="flex items-center justify-between">
+          <h2 className="text-2xl font-medium">Recent screenings</h2>
+          <Link to="/history" className="inline-flex items-center gap-1 text-sm font-semibold text-forest-700 hover:underline">
+            View history
+            <ArrowRight size={15} />
+          </Link>
         </div>
-      </section>
 
-      <section className="card p-6">
-        <div className="flex items-center justify-between"><h2 className="text-2xl">Recent screenings</h2><Link to="/data" className="text-sm font-semibold text-forest-700 hover:underline">View all</Link></div>
-        <ul className="mt-4 divide-y divide-bark-100">
-          {screenings.slice(0, 5).map((x) => (
-            <li key={x.id}>
-              <Link to={`/results/${x.id}`} className="flex items-center gap-4 rounded-xl py-3 transition hover:bg-bark-50 sm:px-2">
-                <Thumb src={x.imageUrl} status={x.status} />
-                <div className="min-w-0 flex-1"><div className="truncate font-semibold">{x.condition}</div><div className="text-sm text-bark-500">Batch {x.batch} · {timeAgo(x.date)}</div></div>
-                <StatusBadge status={x.status} />
-              </Link>
-            </li>
-          ))}
-        </ul>
+        {stats.recentScreenings.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-dashed border-bark-200 p-8 text-center">
+            <p className="font-medium text-forest-900">No screenings recorded yet</p>
+            <p className="mt-1 text-sm text-bark-500">
+              Upload your first oyster mushroom photo to run an AI visual screening.
+            </p>
+            <Link to="/screen" className="btn-primary mt-4">
+              <ScanSearch size={16} />
+              Start Screening
+            </Link>
+          </div>
+        ) : (
+          <ul className="mt-4 divide-y divide-bark-100">
+            {stats.recentScreenings.map((item) => (
+              <li key={item.id}>
+                <Link
+                  to={`/results/${item.id}`}
+                  className="flex items-center gap-4 rounded-xl px-2 py-3 transition hover:bg-bark-50"
+                >
+                  <img
+                    src={item.imageUrl}
+                    alt={item.predictedClass}
+                    className="h-12 w-12 shrink-0 rounded-xl object-cover bg-bark-100"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-semibold text-forest-900">{item.predictedClass}</div>
+                    <div className="text-xs text-bark-500">
+                      {item.code} · Batch {item.batch} · {item.confidence.toFixed(1)}% confidence · {timeAgo(item.screenedAt)}
+                    </div>
+                  </div>
+                  <StatusBadge status={item.healthStatus} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
